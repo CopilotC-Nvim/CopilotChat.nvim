@@ -142,6 +142,35 @@ local function generate_resource_messages(resources)
     :totable()
 end
 
+--- Remove orphaned or duplicate tool output messages whose tool_call_id has no
+--- preceding assistant message with a matching tool_call.
+---@param history CopilotChat.client.Message[]
+---@return CopilotChat.client.Message[]
+local function sanitize_history(history)
+  local pending_tool_calls = {}
+  local sanitized = {}
+
+  for _, msg in ipairs(history) do
+    if msg.role == constants.ROLE.TOOL then
+      if msg.tool_call_id and pending_tool_calls[msg.tool_call_id] then
+        pending_tool_calls[msg.tool_call_id] = nil
+        table.insert(sanitized, msg)
+      end
+    else
+      if msg.role == constants.ROLE.ASSISTANT and msg.tool_calls then
+        for _, tc in ipairs(msg.tool_calls) do
+          if tc.id then
+            pending_tool_calls[tc.id] = true
+          end
+        end
+      end
+      table.insert(sanitized, msg)
+    end
+  end
+
+  return sanitized
+end
+
 --- Generate ask request
 --- @param system_prompt string
 --- @param history table<CopilotChat.client.Message>
@@ -379,7 +408,7 @@ function Client:ask(opts)
     notify.publish(notify.STATUS, 'Generating request')
   end
 
-  local history = vim.deepcopy(opts.history)
+  local history = sanitize_history(vim.deepcopy(opts.history))
   local tool_calls = orderedmap()
   local generated_messages = {}
   local resource_messages = generate_resource_messages(opts.resources)
@@ -407,6 +436,13 @@ function Client:ask(opts)
       local entry = table.remove(history, 1)
       history_tokens = history_tokens - tiktoken:count(entry.content)
     end
+
+    -- Drop any leading tool outputs orphaned by removing their preceding assistant message
+    while #history > 1 and history[1].role == constants.ROLE.TOOL do
+      local entry = table.remove(history, 1)
+      history_tokens = history_tokens - tiktoken:count(entry.content)
+    end
+    history = sanitize_history(history)
 
     -- Now add as many files as possible with remaining token budget
     local remaining_tokens = max_tokens - required_tokens - history_tokens
@@ -677,6 +713,8 @@ end
 function Client:running()
   return self.current_job ~= nil
 end
+
+Client.sanitize_history = sanitize_history
 
 --- @type CopilotChat.client.Client
 return Client()
