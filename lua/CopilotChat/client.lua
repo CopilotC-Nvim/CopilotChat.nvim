@@ -142,6 +142,74 @@ local function generate_resource_messages(resources)
     :totable()
 end
 
+--- Ensure assistant tool_calls and tool output messages are strictly paired.
+--- Removes orphaned or duplicate tool outputs, strips unanswered tool_calls
+--- from assistant messages, and drops assistant messages that become empty.
+---@param history CopilotChat.client.Message[]
+---@return CopilotChat.client.Message[]
+local function sanitize_history(history)
+  local sanitized = {}
+  local i = 1
+
+  while i <= #history do
+    local msg = history[i]
+    if msg.role == constants.ROLE.TOOL then
+      -- Orphaned tool output not immediately following a matching assistant tool_calls message
+      i = i + 1
+    elseif msg.role == constants.ROLE.ASSISTANT and msg.tool_calls and #msg.tool_calls > 0 then
+      local declared = {}
+      for _, tc in ipairs(msg.tool_calls) do
+        if tc.id then
+          declared[tc.id] = true
+        end
+      end
+
+      local matched_tools = {}
+      local answered = {}
+      local j = i + 1
+      while j <= #history and history[j].role == constants.ROLE.TOOL do
+        local tool_msg = history[j]
+        if tool_msg.tool_call_id and declared[tool_msg.tool_call_id] and not answered[tool_msg.tool_call_id] then
+          answered[tool_msg.tool_call_id] = true
+          table.insert(matched_tools, tool_msg)
+        end
+        j = j + 1
+      end
+
+      local answered_calls = {}
+      for _, tc in ipairs(msg.tool_calls) do
+        if tc.id and answered[tc.id] then
+          table.insert(answered_calls, tc)
+        end
+      end
+
+      if #answered_calls > 0 then
+        if #answered_calls == #msg.tool_calls then
+          table.insert(sanitized, msg)
+        else
+          local copy = vim.tbl_extend('force', {}, msg)
+          copy.tool_calls = answered_calls
+          table.insert(sanitized, copy)
+        end
+        for _, tool_msg in ipairs(matched_tools) do
+          table.insert(sanitized, tool_msg)
+        end
+      elseif not utils.empty(vim.trim(msg.content or '')) then
+        local copy = vim.tbl_extend('force', {}, msg)
+        copy.tool_calls = nil
+        table.insert(sanitized, copy)
+      end
+
+      i = j
+    else
+      table.insert(sanitized, msg)
+      i = i + 1
+    end
+  end
+
+  return sanitized
+end
+
 --- Generate ask request
 --- @param system_prompt string
 --- @param history table<CopilotChat.client.Message>
@@ -379,7 +447,7 @@ function Client:ask(opts)
     notify.publish(notify.STATUS, 'Generating request')
   end
 
-  local history = vim.deepcopy(opts.history)
+  local history = sanitize_history(vim.deepcopy(opts.history))
   local tool_calls = orderedmap()
   local generated_messages = {}
   local resource_messages = generate_resource_messages(opts.resources)
@@ -407,6 +475,13 @@ function Client:ask(opts)
       local entry = table.remove(history, 1)
       history_tokens = history_tokens - tiktoken:count(entry.content)
     end
+
+    -- Drop any leading tool outputs orphaned by removing their preceding assistant message
+    while #history > 1 and history[1].role == constants.ROLE.TOOL do
+      local entry = table.remove(history, 1)
+      history_tokens = history_tokens - tiktoken:count(entry.content)
+    end
+    history = sanitize_history(history)
 
     -- Now add as many files as possible with remaining token budget
     local remaining_tokens = max_tokens - required_tokens - history_tokens
@@ -677,6 +752,8 @@ end
 function Client:running()
   return self.current_job ~= nil
 end
+
+Client.sanitize_history = sanitize_history
 
 --- @type CopilotChat.client.Client
 return Client()
