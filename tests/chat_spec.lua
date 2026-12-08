@@ -86,5 +86,128 @@ describe('CopilotChat chat and tool history integrity', function()
       assert.equals('call_valid_2', sanitized[4].tool_call_id)
       assert.equals('ok 2', sanitized[4].content)
     end)
+
+    it('drops unanswered tool_calls and rejects tool outputs after an intervening non-tool message', function()
+      local history = {
+        { role = constants.ROLE.USER, content = 'first' },
+        -- Empty assistant message with completely unanswered tool_calls (interrupted by user message)
+        {
+          role = constants.ROLE.ASSISTANT,
+          content = '',
+          tool_calls = { { id = 'call_unanswered', name = 'file', arguments = '{}' } },
+        },
+        { role = constants.ROLE.USER, content = 'never mind' },
+        -- Late tool output for the earlier interrupted turn must be dropped
+        { role = constants.ROLE.TOOL, tool_call_id = 'call_unanswered', content = 'late output' },
+        -- Assistant message with text + unanswered tool_call keeps text without tool_calls
+        {
+          role = constants.ROLE.ASSISTANT,
+          content = 'Let me check that',
+          tool_calls = { { id = 'call_also_unanswered', name = 'grep', arguments = '{}' } },
+        },
+        { role = constants.ROLE.USER, content = 'next' },
+        -- Partially answered assistant tool_calls keeps only the answered call
+        {
+          role = constants.ROLE.ASSISTANT,
+          content = '',
+          tool_calls = {
+            { id = 'call_a', name = 'file', arguments = '{}' },
+            { id = 'call_b', name = 'grep', arguments = '{}' },
+          },
+        },
+        { role = constants.ROLE.TOOL, tool_call_id = 'call_a', content = 'result a' },
+        { role = constants.ROLE.USER, content = 'continue' },
+      }
+
+      local sanitized = client.sanitize_history(history)
+      assert.equals(7, #sanitized)
+      assert.equals('first', sanitized[1].content)
+      assert.equals('never mind', sanitized[2].content)
+      assert.equals('Let me check that', sanitized[3].content)
+      assert.is_nil(sanitized[3].tool_calls)
+      assert.equals('next', sanitized[4].content)
+      assert.equals(constants.ROLE.ASSISTANT, sanitized[5].role)
+      assert.equals(1, #sanitized[5].tool_calls)
+      assert.equals('call_a', sanitized[5].tool_calls[1].id)
+      assert.equals('call_a', sanitized[6].tool_call_id)
+      assert.equals('continue', sanitized[7].content)
+    end)
+  end)
+
+  describe('CopilotChat.apply_tool_results', function()
+    local copilot = require('CopilotChat')
+
+    it('marks already-recorded tool outputs as handled and skips only remaining calls', function()
+      local chat = Chat(config, function() end)
+      chat:clear()
+      chat:add_message({ id = 'u1', role = constants.ROLE.USER, content = 'run tools' })
+      chat:add_message({
+        id = 'a1',
+        role = constants.ROLE.ASSISTANT,
+        content = '',
+        tool_calls = {
+          { id = 'call_a', name = 'trusted_tool', arguments = '{}' },
+          { id = 'call_b', name = 'untrusted_tool', arguments = '{}' },
+        },
+      })
+      chat:add_message({
+        id = 'call_a',
+        role = constants.ROLE.TOOL,
+        tool_call_id = 'call_a',
+        content = '\nauto result a\n',
+      })
+      chat:add_message({ id = 'u2', role = constants.ROLE.USER, content = '' })
+
+      local resolved_tools = {}
+      local handled = copilot.apply_tool_results(chat, resolved_tools)
+
+      assert.is_true(handled)
+      assert.equals(1, #resolved_tools)
+      assert.equals('call_b', resolved_tools[1].id)
+      assert.equals('User skipped this function call.', resolved_tools[1].result)
+
+      local messages = chat:get_messages()
+      assert.equals(4, #messages)
+      assert.equals('u1', messages[1].id)
+      assert.equals('a1', messages[2].id)
+      assert.equals('call_a', messages[3].tool_call_id)
+      assert.equals('auto result a', vim.trim(messages[3].content))
+      assert.equals('call_b', messages[4].tool_call_id)
+      assert.equals('User skipped this function call.', vim.trim(messages[4].content))
+      chat:delete()
+    end)
+
+    it('does not delete an earlier user message when the last message is not a user message', function()
+      local chat = Chat(config, function() end)
+      chat:clear()
+      chat:add_message({ id = 'u1', role = constants.ROLE.USER, content = 'run tools' })
+      chat:add_message({
+        id = 'a1',
+        role = constants.ROLE.ASSISTANT,
+        content = '',
+        tool_calls = {
+          { id = 'call_a', name = 'trusted_tool', arguments = '{}' },
+          { id = 'call_b', name = 'untrusted_tool', arguments = '{}' },
+        },
+      })
+      chat:add_message({
+        id = 'call_a',
+        role = constants.ROLE.TOOL,
+        tool_call_id = 'call_a',
+        content = '\nauto result a\n',
+      })
+
+      local resolved_tools = { { id = 'call_b', result = 'manual result b' } }
+      local handled = copilot.apply_tool_results(chat, resolved_tools)
+
+      assert.is_true(handled)
+      local messages = chat:get_messages()
+      assert.equals(4, #messages)
+      assert.equals('u1', messages[1].id)
+      assert.equals('a1', messages[2].id)
+      assert.equals('call_a', messages[3].tool_call_id)
+      assert.equals('call_b', messages[4].tool_call_id)
+      chat:delete()
+    end)
   end)
 end)
