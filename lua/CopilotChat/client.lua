@@ -118,16 +118,15 @@ end
 --- Generate messages for the given resources
 --- @param resources CopilotChat.client.Resource[]
 --- @return table<CopilotChat.client.Message>
+--- @return integer? selection_index
 local function generate_resource_messages(resources)
-  return vim
-    .iter(resources or {})
-    :filter(function(resource)
-      return resource.data and resource.data ~= ''
-    end)
-    :map(function(resource)
+  local messages = {}
+  local selection_index
+  for _, resource in ipairs(resources or {}) do
+    if resource.data and resource.data ~= '' then
       local start_line = resource.annotations and resource.annotations.start_line or 1
       local end_line = resource.annotations and resource.annotations.end_line or nil
-      return {
+      table.insert(messages, {
         content = generate_resource_block(
           resource.data,
           resource.mimetype,
@@ -137,9 +136,13 @@ local function generate_resource_messages(resources)
           end_line
         ),
         role = constants.ROLE.USER,
-      }
-    end)
-    :totable()
+      })
+      if resource.uri == 'neovim://selection' then
+        selection_index = #messages
+      end
+    end
+  end
+  return messages, selection_index
 end
 
 --- Generate ask request
@@ -382,7 +385,7 @@ function Client:ask(opts)
   local history = vim.deepcopy(opts.history)
   local tool_calls = orderedmap()
   local generated_messages = {}
-  local resource_messages = generate_resource_messages(opts.resources)
+  local resource_messages, selection_index = generate_resource_messages(opts.resources)
 
   if max_tokens then
     -- Count required tokens that we cannot reduce
@@ -423,6 +426,17 @@ function Client:ask(opts)
     -- Add all embedding messages as we cant limit them
     for _, message in ipairs(resource_messages) do
       table.insert(generated_messages, message)
+    end
+  end
+
+  -- The selection belongs to the latest user turn, which may be followed by tool calls.
+  -- Only move it if the resource prefix that fit the budget includes it.
+  if selection_index and generated_messages[selection_index] then
+    for i = #history, 2, -1 do
+      if history[i].role == constants.ROLE.USER then
+        table.insert(history, i, table.remove(generated_messages, selection_index))
+        break
+      end
     end
   end
 
