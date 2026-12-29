@@ -17,6 +17,63 @@ describe('CopilotChat.utils.diff', function()
     assert.are.same({ 'context', 'new', 'other' }, result)
   end)
 
+  it('preserves unrelated blank lines at both buffer boundaries', function()
+    local original = { '', '', 'old', 'unchanged', '', '' }
+    local patch = '@@ -3,1 +3,1 @@\n-old\n+new'
+    local result, applied = diff.apply_unified_diff(patch, table.concat(original, '\n'))
+    assert.is_true(applied)
+    assert.are.same({ '', '', 'new', 'unchanged', '', '' }, result)
+  end)
+
+  it('applies explicit blank-line insertions at both file boundaries', function()
+    local patch = '@@ -0,0 +1,1 @@\n+\n@@ -2,0 +4,1 @@\n+'
+    local result, applied = diff.apply_unified_diff(patch, 'a\nb')
+    assert.is_true(applied)
+    assert.are.same({ '', 'a', 'b', '' }, result)
+  end)
+
+  it('applies explicit blank-line deletions at both file boundaries', function()
+    local patch = '@@ -1,1 +0,0 @@\n-\n@@ -4,1 +2,0 @@\n-'
+    local result, applied = diff.apply_unified_diff(patch, '\na\nb\n')
+    assert.is_true(applied)
+    assert.are.same({ 'a', 'b' }, result)
+  end)
+
+  it('preserves blank-only lines when the nonblank line is deleted', function()
+    local patch = '@@ -1,1 +0,0 @@\n-a'
+    local result, applied = diff.apply_unified_diff(patch, 'a\n\n')
+    assert.is_true(applied)
+    assert.are.same({ '', '' }, result)
+  end)
+
+  it('preserves a single added blank line in an empty file', function()
+    local patch = '@@ -0,0 +1,1 @@\n+'
+    local result, applied = diff.apply_unified_diff(patch, '')
+    assert.is_true(applied)
+    assert.are.same({ '' }, result)
+  end)
+
+  it('can match and replace the sole blank line', function()
+    local patch = '@@ -1,1 +1,1 @@\n-\n+new'
+    local result, applied = diff.apply_unified_diff(patch, '')
+    assert.is_true(applied)
+    assert.are.same({ 'new' }, result)
+  end)
+
+  it('can match and delete the sole blank line', function()
+    local patch = '@@ -1,1 +0,0 @@\n-'
+    local result, applied = diff.apply_unified_diff(patch, '')
+    assert.is_true(applied)
+    assert.are.same({}, result)
+  end)
+
+  it('keeps a sole blank line when adding before and after it', function()
+    local patch = '@@ -0,0 +1,1 @@\n+first\n@@ -1,0 +3,1 @@\n+last'
+    local result, applied = diff.apply_unified_diff(patch, '')
+    assert.is_true(applied)
+    assert.are.same({ 'first', '', 'last' }, result)
+  end)
+
   it('applies unified diff with no context', function()
     local diff_text = [[
 --- a/foo.txt
@@ -812,7 +869,7 @@ def retry_request(retries=10, backoff=1, max_backoff=40.0):
     return deco
 ]]
     local result, applied = diff.apply_unified_diff(diff_text, original)
-    local expected_lines = vim.split(expected, '\n', { trimempty = true })
+    local expected_lines = vim.split(expected, '\n')
     assert.are.same(expected_lines, result)
   end)
 
