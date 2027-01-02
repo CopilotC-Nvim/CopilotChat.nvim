@@ -82,12 +82,11 @@ local function find_best_match(lines, old_snippet, approx_start, search_range)
   return nil
 end
 
---- Apply a single hunk to content
+--- Apply a single hunk to lines
 ---@param hunk table
----@param content string
----@return string patched_content, boolean applied_cleanly
-local function apply_hunk(hunk, content)
-  local lines = vim.split(content, '\n')
+---@param lines string[]
+---@return string[] patched_lines, boolean applied_cleanly
+local function apply_hunk(hunk, lines)
   local start_idx = hunk.start_old
 
   -- Handle insertions (len_old == 0)
@@ -104,7 +103,7 @@ local function apply_hunk(hunk, content)
     vim.list_extend(new_lines, hunk.new_snippet)
     vim.list_extend(new_lines, lines, start_idx, #lines)
     -- Insertions are always applied cleanly if we reach this point
-    return table.concat(new_lines, '\n'), true
+    return new_lines, true
   end
 
   -- Handle replacements and deletions (len_old > 0)
@@ -132,16 +131,26 @@ local function apply_hunk(hunk, content)
 
   -- Check if we matched exactly at the hinted position
   local applied_cleanly = find_best_match(lines, hunk.old_snippet, hunk.start_old or start_idx, 0) == start_idx
-  return table.concat(new_lines, '\n'), applied_cleanly
+  return new_lines, applied_cleanly
 end
 
---- Apply unified diff to a table of lines and return new lines
+--- Apply unified diff to newline-joined buffer lines and return new lines
 ---@param diff_text string
 ---@param original_content string
 ---@return string[], boolean, integer?, integer?
 function M.apply_unified_diff(diff_text, original_content)
   local hunks = parse_hunks(diff_text)
-  local new_content = original_content
+  local new_lines = vim.split(original_content, '\n')
+  if original_content == '' then
+    -- Empty input is ambiguous: honor hunks that refer to an existing blank line.
+    new_lines = {}
+    for _, hunk in ipairs(hunks) do
+      if (hunk.start_old or 0) > 0 or #hunk.old_snippet > 0 then
+        new_lines = { '' }
+        break
+      end
+    end
+  end
   local applied = false
   local offset = 0 -- Track cumulative line offset from previous hunks
 
@@ -152,15 +161,15 @@ function M.apply_unified_diff(diff_text, original_content)
       adjusted_hunk.start_old = hunk.start_old + offset
     end
 
-    local patched, ok = apply_hunk(adjusted_hunk, new_content)
-    new_content = patched
+    local patched, ok = apply_hunk(adjusted_hunk, new_lines)
+    new_lines = patched
     applied = applied or ok
 
     -- Update offset: (new lines added) - (old lines removed)
     offset = offset + (#hunk.new_snippet - #hunk.old_snippet)
   end
 
-  local new_lines = vim.split(new_content, '\n', { trimempty = true })
+  local new_content = table.concat(new_lines, '\n')
   local diff_hunks = vim.diff(
     original_content,
     new_content,
