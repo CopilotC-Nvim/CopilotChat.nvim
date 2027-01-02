@@ -716,6 +716,9 @@ Thanks goes to these wonderful people ([emoji key](https://allcontributors.org/d
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/abhr-0"><img src="https://avatars.githubusercontent.com/u/121384410?v=4&size=100" width="100px" height="100px" alt="Abhraneel Mukherjee"/><br /><sub><b>Abhraneel Mukherjee</b></sub></a><br /><a href="https://github.com/CopilotC-Nvim/CopilotChat.nvim/commits?author=abhr-0" title="Code">💻</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/TobinPalmer"><img src="https://avatars.githubusercontent.com/u/99927862?v=4&size=100" width="100px" height="100px" alt="Tobin Palmer"/><br /><sub><b>Tobin Palmer</b></sub></a><br /><a href="https://github.com/CopilotC-Nvim/CopilotChat.nvim/commits?author=TobinPalmer" title="Code">💻</a></td>
     </tr>
+    <tr>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/Boulea7"><img src="https://avatars.githubusercontent.com/u/145515129?v=4&size=100" width="100px" height="100px" alt="Langning Zhang"/><br /><sub><b>Langning Zhang</b></sub></a><br /><a href="https://github.com/CopilotC-Nvim/CopilotChat.nvim/commits?author=Boulea7" title="Code">💻</a></td>
+    </tr>
   </tbody>
 </table>
 
