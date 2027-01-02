@@ -718,6 +718,7 @@ Thanks goes to these wonderful people ([emoji key](https://allcontributors.org/d
     </tr>
     <tr>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/Boulea7"><img src="https://avatars.githubusercontent.com/u/145515129?v=4&size=100" width="100px" height="100px" alt="Langning Zhang"/><br /><sub><b>Langning Zhang</b></sub></a><br /><a href="https://github.com/CopilotC-Nvim/CopilotChat.nvim/commits?author=Boulea7" title="Code">💻</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://douy.org"><img src="https://avatars.githubusercontent.com/u/137895677?v=4&size=100" width="100px" height="100px" alt="chenxi"/><br /><sub><b>chenxi</b></sub></a><br /><a href="https://github.com/CopilotC-Nvim/CopilotChat.nvim/commits?author=collapsingsea" title="Code">💻</a></td>
     </tr>
   </tbody>
 </table>
