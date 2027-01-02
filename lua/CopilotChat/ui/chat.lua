@@ -549,7 +549,7 @@ function Chat:remove_message(role, cursor)
   -- Remove the section from the buffer
   local modifiable = vim.bo[self.bufnr].modifiable
   vim.bo[self.bufnr].modifiable = true
-  vim.api.nvim_buf_set_lines(self.bufnr, section.start_line - 2, section.end_line + 1, false, {})
+  vim.api.nvim_buf_set_lines(self.bufnr, math.max(0, section.start_line - 2), section.end_line, false, {})
   vim.bo[self.bufnr].modifiable = modifiable
 
   -- Remove the message from the messages list

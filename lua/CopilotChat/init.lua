@@ -432,6 +432,61 @@ function M.select_prompt(config)
   end)
 end
 
+--- Apply resolved (and skipped) tool outputs for the latest assistant message.
+---@param chat CopilotChat.ui.chat.Chat
+---@param resolved_tools table[]
+---@return boolean handled Whether any tool results were written to the chat
+function M.apply_tool_results(chat, resolved_tools)
+  local assistant_message = chat:get_message(constants.ROLE.ASSISTANT)
+  if assistant_message and assistant_message.tool_calls then
+    local handled_ids = {}
+    for _, tool in ipairs(resolved_tools) do
+      handled_ids[tool.id] = true
+    end
+
+    -- Also mark tool calls that already have tool outputs recorded after the assistant message
+    local messages = chat:get_messages()
+    local after_assistant = false
+    for _, msg in ipairs(messages) do
+      if msg.id == assistant_message.id then
+        after_assistant = true
+      elseif after_assistant and msg.role == constants.ROLE.TOOL and msg.tool_call_id then
+        handled_ids[msg.tool_call_id] = true
+      end
+    end
+
+    -- If we skipped any tool calls, send that as result
+    for _, tool_call in ipairs(assistant_message.tool_calls) do
+      if not handled_ids[tool_call.id] then
+        table.insert(resolved_tools, {
+          id = tool_call.id,
+          result = 'User skipped this function call.',
+        })
+        handled_ids[tool_call.id] = true
+      end
+    end
+  end
+
+  if not utils.empty(resolved_tools) then
+    -- If we are handling tools, replace trailing user message with tool results
+    local last_message = chat:get_message()
+    if last_message and last_message.role == constants.ROLE.USER then
+      chat:remove_message(constants.ROLE.USER)
+    end
+    for _, tool in ipairs(resolved_tools) do
+      chat:add_message({
+        id = tool.id,
+        role = constants.ROLE.TOOL,
+        tool_call_id = tool.id,
+        content = '\n' .. tool.result .. '\n',
+      })
+    end
+    return true
+  end
+
+  return false
+end
+
 --- Ask a question to the Copilot model.
 ---@param prompt string?
 ---@param config CopilotChat.config.Shared?
@@ -486,37 +541,7 @@ function M.ask(prompt, config)
 
       if not config.headless then
         utils.schedule_main()
-        local assistant_message = M.chat:get_message(constants.ROLE.ASSISTANT)
-        if assistant_message and assistant_message.tool_calls then
-          local handled_ids = {}
-          for _, tool in ipairs(resolved_tools) do
-            handled_ids[tool.id] = true
-          end
-
-          -- If we skipped any tool calls, send that as result
-          for _, tool_call in ipairs(assistant_message.tool_calls) do
-            if not handled_ids[tool_call.id] then
-              table.insert(resolved_tools, {
-                id = tool_call.id,
-                result = 'User skipped this function call.',
-              })
-              handled_ids[tool_call.id] = true
-            end
-          end
-        end
-
-        if not utils.empty(resolved_tools) then
-          -- If we are handling tools, replace user message with tool results
-          M.chat:remove_message(constants.ROLE.USER)
-          for _, tool in ipairs(resolved_tools) do
-            M.chat:add_message({
-              id = tool.id,
-              role = constants.ROLE.TOOL,
-              tool_call_id = tool.id,
-              content = '\n' .. tool.result .. '\n',
-            })
-          end
-        else
+        if not M.apply_tool_results(M.chat, resolved_tools) then
           -- Otherwise just replace the user message with resolved prompt
           M.chat:add_message({
             role = constants.ROLE.USER,
